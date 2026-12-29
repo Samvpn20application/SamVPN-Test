@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SamVPN — مدیریت اطلاعیه</title>
+<style>
+  :root { --bg:#0b0b0d; --card:#15161a; --line:#26282f; --text:#f2f2f2; --muted:#9a9ca5; --accent:#e8c15a; --bad:#ff6b6b; --good:#5ad18b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: Vazirmatn, Tahoma, "Segoe UI", sans-serif; line-height:1.7; }
+  main { max-width:640px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:16px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:12px 0 6px; }
+  input[type=text], input[type=password], input[type=url], textarea, select {
+    width:100%; background:#0f1013; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:inherit; }
+  textarea { min-height:120px; resize:vertical; }
+  .ltr { direction:ltr; text-align:left; }
+  .row { display:flex; gap:10px; align-items:center; }
+  .switch { display:flex; align-items:center; gap:10px; margin-top:14px; cursor:pointer; user-select:none; }
+  .switch input { width:20px; height:20px; accent-color:var(--accent); }
+  button { font:inherit; border:0; border-radius:999px; padding:11px 20px; cursor:pointer; }
+  .primary { background:var(--accent); color:#111; font-weight:700; }
+  .ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  .status { margin-top:12px; font-size:14px; min-height:22px; }
+  .ok { color:var(--good); } .err { color:var(--bad); }
+  pre { background:#0f1013; border:1px solid var(--line); border-radius:10px; padding:12px; overflow:auto; direction:ltr; text-align:left; font-size:12.5px; white-space:pre-wrap; word-break:break-word; }
+  .hint { color:var(--muted); font-size:12.5px; }
+  .preview { border:1px solid var(--line); border-radius:14px; padding:14px; background:#1b1c21; }
+  .preview h3 { margin:0 0 6px; font-size:16px; }
+  .preview p { margin:0; white-space:pre-wrap; }
+  .preview a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>مدیریت اطلاعیهٔ اپ SamVPN</h1>
+  <div class="sub">اطلاعیه در صفحهٔ اصلی اپ نمایش داده می‌شود و هر اطلاعیه (با شناسهٔ جدید) فقط یک بار به هر کاربر نشان داده می‌شود.</div>
+
+  <div class="card">
+    <label for="token">توکن گیت‌هاب (Fine-grained، دسترسی Contents: Read and write)</label>
+    <div class="row">
+      <input id="token" type="password" class="ltr" placeholder="github_pat_..." autocomplete="off">
+      <button class="ghost" id="saveToken" type="button">ذخیره</button>
+    </div>
+    <div class="hint">توکن فقط در همین مرورگر (localStorage) ذخیره می‌شود و فقط به api.github.com فرستاده می‌شود.</div>
+    <label for="repo">مخزن</label>
+    <select id="repo" class="ltr">
+      <option value="Samvpn20application/SamVPN-Test" selected>Samvpn20application/SamVPN-Test (آزمایشی)</option>
+    </select>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong>اطلاعیهٔ فعلی</strong>
+      <button class="ghost" id="reload" type="button">بارگذاری دوباره</button>
+    </div>
+    <pre id="current">در حال بارگذاری…</pre>
+  </div>
+
+  <div class="card">
+    <strong>اطلاعیهٔ جدید</strong>
+    <label for="title">عنوان</label>
+    <input id="title" type="text" maxlength="120">
+    <label for="message">متن پیام</label>
+    <textarea id="message" maxlength="2000"></textarea>
+    <label for="link">لینک (اختیاری)</label>
+    <input id="link" type="url" class="ltr" placeholder="https://t.me/SAMVPN20">
+    <label class="switch"><input id="enabled" type="checkbox" checked> فعال (نمایش در اپ)</label>
+    <label class="switch"><input id="newId" type="checkbox" checked> شناسهٔ جدید بساز (برای اینکه دوباره به همه نشان داده شود)</label>
+
+    <label>پیش‌نمایش</label>
+    <div class="preview"><h3 id="pvTitle"></h3><p id="pvMsg"></p><a id="pvLink" target="_blank" rel="noopener"></a></div>
+
+    <div class="row" style="margin-top:16px">
+      <button class="primary" id="publish" type="button">انتشار</button>
+      <button class="ghost" id="disable" type="button">غیرفعال کردن اطلاعیه</button>
+    </div>
+    <div class="status" id="status"></div>
+  </div>
+</main>
+<script>
+(function () {
+  var API = 'https://api.github.com';
+  var PATH = 'announcement.json';
+  var BRANCH = 'main';
+  var $ = function (id) { return document.getElementById(id); };
+  var current = null, currentSha = null;
+
+  $('token').value = localStorage.getItem('samvpn_admin_token') || '';
+  $('saveToken').onclick = function () {
+    localStorage.setItem('samvpn_admin_token', $('token').value.trim());
+    say('توکن در این مرورگر ذخیره شد.', 'ok');
+  };
+
+  function say(t, cls) { var s = $('status'); s.textContent = t; s.className = 'status ' + (cls || ''); }
+  function repo() { return $('repo').value; }
+  function headers(json) {
+    var h = { 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    var t = $('token').value.trim();
+    if (t) h['Authorization'] = 'Bearer ' + t;
+    if (json) h['Content-Type'] = 'application/json';
+    return h;
+  }
+  function b64encode(str) { return btoa(unescape(encodeURIComponent(str))); }
+  function b64decode(b) { return decodeURIComponent(escape(atob(b.replace(/\n/g, '')))); }
+
+  function preview() {
+    $('pvTitle').textContent = $('title').value;
+    $('pvMsg').textContent = $('message').value;
+    var l = $('link').value.trim();
+    $('pvLink').textContent = l; $('pvLink').href = l || '#';
+  }
+  ['title', 'message', 'link'].forEach(function (id) { $(id).addEventListener('input', preview); });
+
+  function load() {
+    $('current').textContent = 'در حال بارگذاری…';
+    current = null; currentSha = null;
+    fetch(API + '/repos/' + repo() + '/contents/' + PATH + '?ref=' + BRANCH + '&t=' + Date.now(), { headers: headers(false), cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 404) { $('current').textContent = 'هنوز فایلی وجود ندارد.'; return null; }
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (d) {
+        if (!d) return;
+        currentSha = d.sha;
+        var text = b64decode(d.content);
+        $('current').textContent = text;
+        try {
+          current = JSON.parse(text);
+          $('title').value = current.title || '';
+          $('message').value = current.message || '';
+          $('link').value = current.link || '';
+          $('enabled').checked = !!current.enabled;
+          preview();
+        } catch (e) {}
+      })
+      .catch(function (e) { $('current').textContent = 'خطا در خواندن: ' + e.message; });
+  }
+
+  function put(obj, okMsg) {
+    var t = $('token').value.trim();
+    if (!t) { say('اول توکن را وارد کنید.', 'err'); return; }
+    var body = { message: 'Update announcement ' + obj.id, content: b64encode(JSON.stringify(obj, null, 2) + '\n'), branch: BRANCH };
+    if (currentSha) body.sha = currentSha;
+    $('publish').disabled = $('disable').disabled = true;
+    say('در حال انتشار…');
+    fetch(API + '/repos/' + repo() + '/contents/' + PATH, { method: 'PUT', headers: headers(true), body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
+      .then(function (x) {
+        if (!x.r.ok) throw new Error((x.j && x.j.message) || ('HTTP ' + x.r.status));
+        say(okMsg, 'ok');
+        load();
+      })
+      .catch(function (e) { say('خطا: ' + e.message + ' (توکن و دسترسی Contents را بررسی کنید)', 'err'); })
+      .then(function () { $('publish').disabled = $('disable').disabled = false; });
+  }
+
+  $('publish').onclick = function () {
+    var title = $('title').value.trim(), message = $('message').value.trim(), link = $('link').value.trim();
+    if (!title && !message) { say('عنوان یا متن را بنویسید.', 'err'); return; }
+    if (link && !/^(https?:\/\/|tg:\/\/)/i.test(link)) { say('لینک باید با https:// شروع شود.', 'err'); return; }
+    var id = ($('newId').checked || !current || !current.id) ? ('a' + Date.now()) : current.id;
+    var obj = { id: id, title: title, message: message, link: link, enabled: $('enabled').checked };
+    put(obj, 'منتشر شد. اپ‌ها در اجرای بعدی یا هنگام اتصال آن را نشان می‌دهند.');
+  };
+  $('disable').onclick = function () {
+    var obj = current ? JSON.parse(JSON.stringify(current)) : { id: 'none', title: '', message: '', link: '' };
+    obj.enabled = false;
+    put(obj, 'اطلاعیه غیرفعال شد.');
+  };
+  $('reload').onclick = load;
+  $('repo').onchange = load;
+  load();
+})();
+</script>
+</body>
+</html>
