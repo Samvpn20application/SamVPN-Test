@@ -69,15 +69,14 @@
     <textarea id="message" maxlength="2000"></textarea>
     <label for="link">لینک (اختیاری)</label>
     <input id="link" type="url" class="ltr" placeholder="https://t.me/SAMVPN20">
-    <label class="switch"><input id="enabled" type="checkbox" checked> فعال (نمایش در اپ)</label>
-    <label class="switch"><input id="newId" type="checkbox" checked> شناسهٔ جدید بساز (برای اینکه دوباره به همه نشان داده شود)</label>
 
     <label>پیش‌نمایش</label>
     <div class="preview"><h3 id="pvTitle"></h3><p id="pvMsg"></p><a id="pvLink" target="_blank" rel="noopener"></a></div>
 
     <div class="row" style="margin-top:16px">
-      <button class="primary" id="publish" type="button">انتشار</button>
-      <button class="ghost" id="disable" type="button">غیرفعال کردن اطلاعیه</button>
+      <button class="primary" id="publish" type="button">انتشار اطلاعیهٔ جدید</button>
+      <button class="ghost" id="edit" type="button">ویرایش همین اطلاعیه</button>
+      <button class="ghost" id="disable" type="button">حذف اطلاعیه</button>
     </div>
     <div class="status" id="status"></div>
   </div>
@@ -135,7 +134,6 @@
           $('title').value = current.title || '';
           $('message').value = current.message || '';
           $('link').value = current.link || '';
-          $('enabled').checked = !!current.enabled;
           preview();
         } catch (e) {}
       })
@@ -147,7 +145,7 @@
     if (!t) { say('اول توکن را وارد کنید.', 'err'); return; }
     var body = { message: 'Update announcement ' + obj.id, content: b64encode(JSON.stringify(obj, null, 2) + '\n'), branch: BRANCH };
     if (currentSha) body.sha = currentSha;
-    $('publish').disabled = $('disable').disabled = true;
+    $('publish').disabled = $('edit').disabled = $('disable').disabled = true;
     say('در حال انتشار…');
     fetch(API + '/repos/' + repo() + '/contents/' + PATH, { method: 'PUT', headers: headers(true), body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
@@ -157,21 +155,29 @@
         load();
       })
       .catch(function (e) { say('خطا: ' + e.message + ' (توکن و دسترسی Contents را بررسی کنید)', 'err'); })
-      .then(function () { $('publish').disabled = $('disable').disabled = false; });
+      .then(function () { $('publish').disabled = $('edit').disabled = $('disable').disabled = false; });
   }
 
-  $('publish').onclick = function () {
+  function collect() {
     var title = $('title').value.trim(), message = $('message').value.trim(), link = $('link').value.trim();
-    if (!title && !message) { say('عنوان یا متن را بنویسید.', 'err'); return; }
-    if (link && !/^(https?:\/\/|tg:\/\/)/i.test(link)) { say('لینک باید با https:// شروع شود.', 'err'); return; }
-    var id = ($('newId').checked || !current || !current.id) ? ('a' + Date.now()) : current.id;
-    var obj = { id: id, title: title, message: message, link: link, enabled: $('enabled').checked };
-    put(obj, 'منتشر شد. اپ‌ها در اجرای بعدی یا هنگام اتصال آن را نشان می‌دهند.');
+    if (!title && !message) { say('عنوان یا متن را بنویسید.', 'err'); return null; }
+    if (link && !/^(https?:\/\/|tg:\/\/)/i.test(link)) { say('لینک باید با https:// شروع شود.', 'err'); return null; }
+    return { title: title, message: message, link: link, enabled: true };
+  }
+  $('publish').onclick = function () {
+    var obj = collect(); if (!obj) return;
+    obj.id = 'a' + Date.now();
+    put(obj, 'منتشر شد. اپ‌ها در اجرای بعدی یا هنگام اتصال آن را یک بار نشان می‌دهند.');
+  };
+  $('edit').onclick = function () {
+    if (!current || !current.id || !current.enabled) { say('اطلاعیهٔ فعالی برای ویرایش نیست؛ «انتشار اطلاعیهٔ جدید» را بزنید.', 'err'); return; }
+    var obj = collect(); if (!obj) return;
+    obj.id = current.id;
+    put(obj, 'ویرایش شد. کسانی که قبلاً بسته‌اند دوباره نمی‌بینند.');
   };
   $('disable').onclick = function () {
-    var obj = current ? JSON.parse(JSON.stringify(current)) : { id: 'none', title: '', message: '', link: '' };
-    obj.enabled = false;
-    put(obj, 'اطلاعیه غیرفعال شد.');
+    put({ id: (current && current.id) || 'none', title: '', message: '', link: '', enabled: false }, 'اطلاعیه حذف شد.');
+    $('title').value = $('message').value = $('link').value = ''; preview();
   };
   $('reload').onclick = load;
   $('repo').onchange = load;
